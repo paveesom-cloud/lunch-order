@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from "react";
-import { Plus, Minus, ShoppingCart, CheckCircle2, Copy, Store, Languages, Pencil, X } from "lucide-react";
+import { Plus, Minus, ShoppingCart, CheckCircle2, Copy, Store, Languages, Pencil, X, Trash2 } from "lucide-react";
 import { motion } from "framer-motion";
 
 const API_URL = "https://script.google.com/macros/s/AKfycbxwQhD3zXerdvJOzH1HCDdAgYX2x6Wep9at8hL-U0tq3QBSdwrAPu8mUFo_i3SDeOteRw/exec";
@@ -332,6 +332,28 @@ export default function App() {
     }
   };
 
+  const deleteOrder = async (orderId) => {
+    if (!confirm("ต้องการลบออเดอร์นี้ใช่ไหม?")) return;
+
+    try {
+      setMessage("กำลังลบออเดอร์...");
+      const res = await fetch(API_URL, {
+        method: "POST",
+        body: JSON.stringify({ action: "deleteOrder", orderId }),
+      });
+      const data = await res.json();
+      if (data.ok) {
+        setOrders((prev) => prev.filter((order) => order.id !== orderId));
+        setMessage("ลบออเดอร์แล้ว");
+      } else {
+        setMessage(data.message || "ลบออเดอร์ไม่สำเร็จ");
+      }
+    } catch (err) {
+      console.error(err);
+      setMessage("ลบออเดอร์ไม่สำเร็จ");
+    }
+  };
+
   const summaryByItem = useMemo(() => {
     const map = {};
     filteredOrders.forEach((order) => {
@@ -523,7 +545,7 @@ export default function App() {
           <h2 className="text-xl font-bold flex gap-2 items-center"><CheckCircle2 className="w-6 h-6 text-green-600" /> เก็บเงินรายคน</h2>
           {filteredOrders.length === 0 ? <div className="bg-slate-50 text-slate-400 text-center rounded-2xl py-8">ยังไม่มีรายการเก็บเงินในวันที่เลือก</div> : (
             <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
-              {filteredOrders.map((order) => <OrderCard key={order.id} order={order} togglePaid={togglePaid} />)}
+              {filteredOrders.map((order) => <OrderCard key={order.id} order={order} togglePaid={togglePaid} deleteOrder={deleteOrder} />)}
             </div>
           )}
         </section>
@@ -567,13 +589,16 @@ function SummaryCard({ item }) {
   );
 }
 
-function OrderCard({ order, togglePaid }) {
+function OrderCard({ order, togglePaid, deleteOrder }) {
   return (
     <div className={`rounded-2xl p-4 border ${order.isPaid ? "bg-green-50 border-green-200" : "bg-red-50 border-red-100"}`}>
       <div className="flex justify-between gap-3"><div><p className="font-bold text-lg">{order.customerName}</p><p className="text-sm text-slate-500">{order.orderDate} · {order.time}</p></div><p className="font-bold text-xl">฿{order.total}</p></div>
       <div className="mt-3 text-sm space-y-1">{order.items.map((item) => <div key={item.cartKey} className="flex justify-between"><span>{item.nameTh} ({item.size}) × {item.qty}</span><span>฿{item.subtotal}</span></div>)}</div>
       {order.note && <p className="mt-3 bg-white rounded-xl p-2 text-sm">หมายเหตุ: {order.note}</p>}
-      <button onClick={() => togglePaid(order.id)} className={`mt-4 w-full rounded-2xl py-3 font-bold ${order.isPaid ? "bg-slate-200 text-slate-700" : "bg-green-600 text-white"}`}>{order.isPaid ? "เปลี่ยนเป็นยังไม่ชำระ" : "ชำระแล้ว"}</button>
+      <div className="mt-4 grid grid-cols-2 gap-2">
+        <button onClick={() => togglePaid(order.id)} className={`rounded-2xl py-3 font-bold ${order.isPaid ? "bg-slate-200 text-slate-700" : "bg-green-600 text-white"}`}>{order.isPaid ? "ยังไม่ชำระ" : "ชำระแล้ว"}</button>
+        <button onClick={() => deleteOrder(order.id)} className="rounded-2xl py-3 font-bold bg-red-100 text-red-600 flex items-center justify-center gap-2"><Trash2 className="w-4 h-4" /> ลบออเดอร์</button>
+      </div>
     </div>
   );
 }
