@@ -1,14 +1,16 @@
 import React, { useEffect, useMemo, useState } from "react";
-import { Plus, Minus, ShoppingCart, CheckCircle2, Copy, Store, Languages } from "lucide-react";
+import { Plus, Minus, ShoppingCart, CheckCircle2, Copy, Store, Languages, Pencil, X } from "lucide-react";
 import { motion } from "framer-motion";
 
 const API_URL = "https://script.google.com/macros/s/AKfycbxwQhD3zXerdvJOzH1HCDdAgYX2x6Wep9at8hL-U0tq3QBSdwrAPu8mUFo_i3SDeOteRw/exec";
 const fallbackImage = "https://images.unsplash.com/photo-1546069901-ba9599a7e63c?auto=format&fit=crop&w=800&q=80";
 
-const defaultEmployees = ["ส้ม", "Wang", "Chen", "Li", "Amy", "Raya", "สายฝน", "อื่น ๆ"]; 
+const defaultEmployees = ["ส้ม", "Wang", "Chen", "Li", "Amy", "Raya", "สายฝน", "อื่น ๆ"];
 const categories = ["ทั้งหมด", "ข้าว", "เส้น", "เครื่องดื่ม", "ผลไม้"];
 const menuTypes = ["ทั้งหมด", "ตามสั่ง", "เมนูของร้าน", "ผลไม้"];
 const sizes = ["ธรรมดา", "พิเศษ"];
+
+const todayText = () => new Date().toISOString().slice(0, 10);
 
 export default function App() {
   const [menu, setMenu] = useState([]);
@@ -21,6 +23,8 @@ export default function App() {
   const [selectedStore, setSelectedStore] = useState("ทั้งหมด");
   const [selectedCategory, setSelectedCategory] = useState("ทั้งหมด");
   const [selectedMenuType, setSelectedMenuType] = useState("ทั้งหมด");
+  const [selectedDate, setSelectedDate] = useState(todayText());
+  const [dateMode, setDateMode] = useState("today");
   const [search, setSearch] = useState("");
 
   const [customerName, setCustomerName] = useState("");
@@ -29,6 +33,7 @@ export default function App() {
   const [orderNote, setOrderNote] = useState("");
   const [message, setMessage] = useState("");
   const [loading, setLoading] = useState(false);
+
   const [newMenu, setNewMenu] = useState({
     store: "",
     nameTh: "",
@@ -39,6 +44,8 @@ export default function App() {
     menuType: "ตามสั่ง",
     imageUrl: "",
   });
+
+  const [editingMenu, setEditingMenu] = useState(null);
 
   const finalCustomerName = customerName === "อื่น ๆ" ? customCustomerName.trim() : customerName.trim();
 
@@ -52,9 +59,7 @@ export default function App() {
     try {
       const res = await fetch(`${API_URL}?action=getStores`);
       const data = await res.json();
-      if (Array.isArray(data)) {
-        setStores(["ทั้งหมด", ...data.map((s) => s.storeName)]);
-      }
+      if (Array.isArray(data)) setStores(["ทั้งหมด", ...data.map((s) => s.storeName)]);
     } catch (err) {
       console.error(err);
       setMessage("โหลดรายชื่อร้านค้าไม่สำเร็จ");
@@ -65,9 +70,7 @@ export default function App() {
     try {
       const res = await fetch(`${API_URL}?action=getEmployees`);
       const data = await res.json();
-      if (Array.isArray(data) && data.length > 0) {
-        setEmployees([...data.map((e) => e.name), "อื่น ๆ"]);
-      }
+      if (Array.isArray(data) && data.length > 0) setEmployees([...data.map((e) => e.name), "อื่น ๆ"]);
     } catch (err) {
       console.error(err);
       setMessage("โหลดรายชื่อผู้สั่งไม่สำเร็จ");
@@ -92,7 +95,7 @@ export default function App() {
     }
   };
 
-  const displayName = (item) => language === "ZH" ? item.nameZh || item.nameTh : item.nameTh;
+  const displayName = (item) => (language === "ZH" ? item.nameZh || item.nameTh : item.nameTh);
 
   const filteredMenu = useMemo(() => {
     return menu.filter((item) => {
@@ -108,6 +111,11 @@ export default function App() {
     });
   }, [menu, selectedStore, selectedCategory, selectedMenuType, search]);
 
+  const filteredOrders = useMemo(() => {
+    if (dateMode === "all") return orders;
+    return orders.filter((order) => order.orderDate === selectedDate);
+  }, [orders, dateMode, selectedDate]);
+
   const cartItems = useMemo(() => {
     return Object.entries(cart)
       .map(([key, qty]) => {
@@ -121,8 +129,8 @@ export default function App() {
   }, [cart, menu]);
 
   const cartTotal = cartItems.reduce((sum, item) => sum + item.subtotal, 0);
-  const totalAll = orders.reduce((sum, order) => sum + order.total, 0);
-  const paidTotal = orders.filter((o) => o.isPaid).reduce((sum, order) => sum + order.total, 0);
+  const totalAll = filteredOrders.reduce((sum, order) => sum + order.total, 0);
+  const paidTotal = filteredOrders.filter((o) => o.isPaid).reduce((sum, order) => sum + order.total, 0);
   const unpaidTotal = totalAll - paidTotal;
 
   const addToCart = (item, size) => {
@@ -139,16 +147,32 @@ export default function App() {
     });
   };
 
+  const removeFromCart = (key) => {
+    setCart((prev) => {
+      const next = { ...prev };
+      delete next[key];
+      return next;
+    });
+  };
+
+  const changeCartSize = (item, newSize) => {
+    const oldKey = item.cartKey;
+    const newKey = `${item.id}__${newSize}`;
+    setCart((prev) => {
+      const next = { ...prev };
+      const qty = next[oldKey] || item.qty || 1;
+      delete next[oldKey];
+      next[newKey] = (next[newKey] || 0) + qty;
+      return next;
+    });
+  };
+
   const addEmployee = async () => {
     const name = newEmployeeName.trim();
     if (!name) return;
-
     try {
       setMessage("กำลังเพิ่มชื่อผู้สั่ง...");
-      const res = await fetch(API_URL, {
-        method: "POST",
-        body: JSON.stringify({ action: "addEmployee", name }),
-      });
+      const res = await fetch(API_URL, { method: "POST", body: JSON.stringify({ action: "addEmployee", name }) });
       const data = await res.json();
       if (data.ok) {
         setNewEmployeeName("");
@@ -166,7 +190,6 @@ export default function App() {
       alert("กรุณาใส่ ร้าน / เมนูไทย / ราคาธรรมดา");
       return;
     }
-
     try {
       setMessage("กำลังเพิ่มเมนู...");
       const res = await fetch(API_URL, {
@@ -185,36 +208,70 @@ export default function App() {
       });
       const data = await res.json();
       if (data.ok) {
-        setNewMenu({
-          store: "",
-          nameTh: "",
-          nameZh: "",
-          normalPrice: "",
-          specialPrice: "",
-          category: "ข้าว",
-          menuType: "ตามสั่ง",
-          imageUrl: "",
-        });
+        setNewMenu({ store: "", nameTh: "", nameZh: "", normalPrice: "", specialPrice: "", category: "ข้าว", menuType: "ตามสั่ง", imageUrl: "" });
         await loadMenu();
         setMessage("เพิ่มเมนูลง Google Sheet แล้ว");
-      } else {
-        setMessage(data.message || "เพิ่มเมนูไม่สำเร็จ");
-      }
+      } else setMessage(data.message || "เพิ่มเมนูไม่สำเร็จ");
     } catch (err) {
       console.error(err);
       setMessage("เพิ่มเมนูไม่สำเร็จ");
     }
   };
 
-  const deleteMenu = async (menuId) => {
-    if (!confirm("ต้องการลบ/ปิดเมนูนี้ใช่ไหม?")) return;
+  const startEditMenu = (item) => {
+    setEditingMenu({
+      id: item.id,
+      store: item.store || "",
+      nameTh: item.nameTh || "",
+      nameZh: item.nameZh || "",
+      normalPrice: item.normalPrice || "",
+      specialPrice: item.specialPrice || "",
+      category: item.category || "ข้าว",
+      menuType: item.menuType || "ตามสั่ง",
+      imageUrl: item.imageUrl || "",
+    });
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  };
 
+  const saveEditMenu = async () => {
+    if (!editingMenu?.id || !editingMenu.store || !editingMenu.nameTh || !editingMenu.normalPrice) {
+      alert("กรุณาใส่ ร้าน / เมนูไทย / ราคาธรรมดา");
+      return;
+    }
     try {
-      setMessage("กำลังปิดเมนู...");
+      setMessage("กำลังบันทึกการแก้ไขเมนู...");
       const res = await fetch(API_URL, {
         method: "POST",
-        body: JSON.stringify({ action: "deleteMenu", menuId }),
+        body: JSON.stringify({
+          action: "editMenu",
+          menuId: editingMenu.id,
+          store: editingMenu.store,
+          nameTh: editingMenu.nameTh,
+          nameZh: editingMenu.nameZh,
+          normalPrice: Number(editingMenu.normalPrice),
+          specialPrice: Number(editingMenu.specialPrice || editingMenu.normalPrice),
+          category: editingMenu.category,
+          menuType: editingMenu.menuType,
+          imageUrl: editingMenu.imageUrl,
+        }),
       });
+      const data = await res.json();
+      if (data.ok) {
+        setEditingMenu(null);
+        await loadMenu();
+        setMessage("แก้ไขเมนูใน Google Sheet แล้ว");
+      } else setMessage(data.message || "แก้ไขเมนูไม่สำเร็จ");
+    } catch (err) {
+      console.error(err);
+      setMessage("แก้ไขเมนูไม่สำเร็จ");
+    }
+  };
+
+  const deleteMenu = async (menuId) => {
+    if (!confirm("ต้องการปิดขายเมนูนี้ใช่ไหม?")) return;
+    try {
+      setMessage("กำลังปิดเมนู...");
+      const res = await fetch(API_URL, { method: "POST", body: JSON.stringify({ action: "deleteMenu", menuId }) });
       const data = await res.json();
       if (data.ok) {
         await loadMenu();
@@ -228,9 +285,10 @@ export default function App() {
 
   const submitOrder = async () => {
     if (!finalCustomerName || cartItems.length === 0) return;
-
+    const orderDate = todayText();
     const localOrder = {
       id: Date.now(),
+      orderDate,
       customerName: finalCustomerName,
       items: cartItems,
       total: cartTotal,
@@ -239,18 +297,11 @@ export default function App() {
       paidAt: "",
       time: new Date().toLocaleTimeString("th-TH", { hour: "2-digit", minute: "2-digit" }),
     };
-
     try {
       setMessage("กำลังบันทึกออเดอร์...");
       const res = await fetch(API_URL, {
         method: "POST",
-        body: JSON.stringify({
-          action: "addOrder",
-          customerName: finalCustomerName,
-          note: orderNote,
-          total: cartTotal,
-          items: cartItems,
-        }),
+        body: JSON.stringify({ action: "addOrder", customerName: finalCustomerName, note: orderNote, total: cartTotal, orderDate, items: cartItems }),
       });
       const data = await res.json();
       if (data.ok) {
@@ -261,7 +312,6 @@ export default function App() {
       console.error(err);
       setMessage("บันทึกลง Google Sheet ไม่สำเร็จ แต่แสดงบนหน้าจอไว้ก่อน");
     }
-
     setOrders((prev) => [localOrder, ...prev]);
     setCart({});
     setCustomerName("");
@@ -272,20 +322,9 @@ export default function App() {
   const togglePaid = async (orderId) => {
     const order = orders.find((o) => o.id === orderId);
     const nextPaid = !order?.isPaid;
-
-    setOrders((prev) =>
-      prev.map((o) =>
-        o.id === orderId
-          ? { ...o, isPaid: nextPaid, paidAt: nextPaid ? new Date().toLocaleTimeString("th-TH", { hour: "2-digit", minute: "2-digit" }) : "" }
-          : o
-      )
-    );
-
+    setOrders((prev) => prev.map((o) => (o.id === orderId ? { ...o, isPaid: nextPaid, paidAt: nextPaid ? new Date().toLocaleTimeString("th-TH", { hour: "2-digit", minute: "2-digit" }) : "" } : o)));
     try {
-      await fetch(API_URL, {
-        method: "POST",
-        body: JSON.stringify({ action: "updatePayment", orderId, isPaid: nextPaid }),
-      });
+      await fetch(API_URL, { method: "POST", body: JSON.stringify({ action: "updatePayment", orderId, isPaid: nextPaid }) });
       setMessage("อัปเดตสถานะชำระเงินแล้ว");
     } catch (err) {
       console.error(err);
@@ -295,28 +334,17 @@ export default function App() {
 
   const summaryByItem = useMemo(() => {
     const map = {};
-    orders.forEach((order) => {
+    filteredOrders.forEach((order) => {
       order.items.forEach((item) => {
         const key = `${item.store}__${item.nameTh}__${item.size}`;
-        if (!map[key]) {
-          map[key] = {
-            store: item.store,
-            nameTh: item.nameTh,
-            nameZh: item.nameZh,
-            size: item.size,
-            imageUrl: item.imageUrl,
-            qty: 0,
-            total: 0,
-            customers: [],
-          };
-        }
+        if (!map[key]) map[key] = { store: item.store, nameTh: item.nameTh, nameZh: item.nameZh, size: item.size, imageUrl: item.imageUrl, qty: 0, total: 0, customers: [] };
         map[key].qty += item.qty;
         map[key].total += item.subtotal;
         map[key].customers.push({ name: order.customerName, qty: item.qty, amount: item.subtotal, isPaid: order.isPaid });
       });
     });
     return Object.values(map).sort((a, b) => a.store.localeCompare(b.store, "th"));
-  }, [orders]);
+  }, [filteredOrders]);
 
   const summaryText = useMemo(() => {
     const group = {};
@@ -324,14 +352,11 @@ export default function App() {
       if (!group[item.store]) group[item.store] = [];
       group[item.store].push(item);
     });
-
-    return Object.entries(group)
-      .map(([store, items]) => {
-        const lines = items.map((item) => `${item.nameTh} (${item.size}) ${item.qty} กล่อง`);
-        const totalQty = items.reduce((sum, item) => sum + item.qty, 0);
-        return [store, ...lines, `รวม ${totalQty} กล่อง`].join("\n");
-      })
-      .join("\n\n");
+    return Object.entries(group).map(([store, items]) => {
+      const lines = items.map((item) => `${item.nameTh} (${item.size}) ${item.qty} กล่อง`);
+      const totalQty = items.reduce((sum, item) => sum + item.qty, 0);
+      return [store, ...lines, `รวม ${totalQty} กล่อง`].join("\n");
+    }).join("\n\n");
   }, [summaryByItem]);
 
   const copySummary = async () => {
@@ -340,29 +365,55 @@ export default function App() {
     alert("คัดลอกสรุปแล้ว เอาไปวางใน Line ได้เลย");
   };
 
+  const setToday = () => {
+    setDateMode("today");
+    setSelectedDate(todayText());
+  };
+
   return (
     <div className="min-h-screen bg-orange-50 p-4 md:p-8 text-slate-800">
       <div className="max-w-7xl mx-auto space-y-6">
         <header className="bg-white rounded-3xl shadow-sm p-6 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
           <div>
             <h1 className="text-3xl font-bold">แอปสั่งอาหารกลางวัน</h1>
-            <p className="text-slate-500 mt-1">เมนูจาก Google Sheet + รายชื่อร้านจาก Sheet Stores</p>
+            <p className="text-slate-500 mt-1">เมนูจาก Google Sheet + แก้ไขเมนู + กรองวันที่</p>
             {message && <p className="text-orange-600 font-semibold text-sm mt-2">{message}</p>}
           </div>
           <div className="grid grid-cols-3 gap-3">
-            <div className="bg-slate-900 text-white rounded-2xl p-4"><p className="text-xs">ยอดรวม</p><p className="text-2xl font-bold">฿{totalAll}</p></div>
-            <div className="bg-green-600 text-white rounded-2xl p-4"><p className="text-xs">ชำระแล้ว</p><p className="text-2xl font-bold">฿{paidTotal}</p></div>
-            <div className="bg-red-500 text-white rounded-2xl p-4"><p className="text-xs">ค้างชำระ</p><p className="text-2xl font-bold">฿{unpaidTotal}</p></div>
+            <Stat title="ยอดรวม" value={totalAll} color="bg-slate-900" />
+            <Stat title="ชำระแล้ว" value={paidTotal} color="bg-green-600" />
+            <Stat title="ค้างชำระ" value={unpaidTotal} color="bg-red-500" />
           </div>
         </header>
 
-        <section className="bg-white rounded-3xl shadow-sm p-5 flex flex-col md:flex-row gap-3 md:items-center md:justify-between">
-          <div className="flex items-center gap-2 font-bold"><Languages className="w-5 h-5 text-orange-600" /> ภาษา</div>
-          <div className="grid grid-cols-2 gap-2 w-full md:w-auto">
-            <button onClick={() => setLanguage("TH")} className={`px-5 py-3 rounded-2xl font-bold ${language === "TH" ? "bg-orange-500 text-white" : "bg-slate-100"}`}>ไทย</button>
-            <button onClick={() => setLanguage("ZH")} className={`px-5 py-3 rounded-2xl font-bold ${language === "ZH" ? "bg-orange-500 text-white" : "bg-slate-100"}`}>中文</button>
+        <section className="bg-white rounded-3xl shadow-sm p-5 grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div>
+            <div className="flex items-center gap-2 font-bold mb-2"><Languages className="w-5 h-5 text-orange-600" /> ภาษา</div>
+            <div className="grid grid-cols-2 gap-2">
+              <button onClick={() => setLanguage("TH")} className={`px-5 py-3 rounded-2xl font-bold ${language === "TH" ? "bg-orange-500 text-white" : "bg-slate-100"}`}>ไทย</button>
+              <button onClick={() => setLanguage("ZH")} className={`px-5 py-3 rounded-2xl font-bold ${language === "ZH" ? "bg-orange-500 text-white" : "bg-slate-100"}`}>中文</button>
+            </div>
+          </div>
+          <div>
+            <p className="font-bold mb-2">ตัวกรองวันที่</p>
+            <div className="flex flex-wrap gap-2">
+              <button onClick={setToday} className={`px-4 py-3 rounded-2xl font-bold ${dateMode === "today" ? "bg-orange-500 text-white" : "bg-slate-100"}`}>วันนี้</button>
+              <button onClick={() => setDateMode("all")} className={`px-4 py-3 rounded-2xl font-bold ${dateMode === "all" ? "bg-orange-500 text-white" : "bg-slate-100"}`}>ทั้งหมด</button>
+              <input type="date" value={selectedDate} onChange={(e) => { setSelectedDate(e.target.value); setDateMode("date"); }} className="px-4 py-3 rounded-2xl border border-slate-200" />
+            </div>
           </div>
         </section>
+
+        {editingMenu && (
+          <section className="bg-yellow-50 border border-yellow-200 rounded-3xl shadow-sm p-5 space-y-4">
+            <div className="flex items-center justify-between gap-3">
+              <h2 className="text-xl font-bold flex items-center gap-2"><Pencil className="w-5 h-5" /> แก้ไขเมนู</h2>
+              <button onClick={() => setEditingMenu(null)} className="p-2 rounded-full bg-white"><X className="w-5 h-5" /></button>
+            </div>
+            <MenuForm value={editingMenu} setValue={setEditingMenu} stores={stores} />
+            <button onClick={saveEditMenu} className="w-full md:w-auto bg-yellow-500 text-white px-6 py-3 rounded-2xl font-bold">บันทึกการแก้ไข</button>
+          </section>
+        )}
 
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
           <main className="lg:col-span-2 space-y-5">
@@ -371,7 +422,6 @@ export default function App() {
                 <h2 className="text-xl font-bold">เมนูอาหาร {loading ? "(กำลังโหลด...)" : ""}</h2>
                 <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="ค้นหาเมนู..." className="px-4 py-3 rounded-2xl border border-slate-200 w-full md:w-72" />
               </div>
-
               <Filter title="ร้านอาหาร" items={stores} value={selectedStore} onChange={setSelectedStore} />
               <Filter title="ประเภทเมนู" items={menuTypes} value={selectedMenuType} onChange={setSelectedMenuType} />
               <Filter title="หมวดอาหาร" items={categories} value={selectedCategory} onChange={setSelectedCategory} />
@@ -395,9 +445,10 @@ export default function App() {
                           return <button key={size} onClick={() => addToCart(item, size)} className="bg-orange-500 hover:bg-orange-600 text-white rounded-2xl py-3 font-bold flex justify-center gap-2"><Plus className="w-5 h-5" /> {size} ฿{price}</button>;
                         })}
                       </div>
-                      <button onClick={() => deleteMenu(item.id)} className="mt-3 w-full bg-red-50 hover:bg-red-100 text-red-600 rounded-2xl py-2 font-bold text-sm">
-                        ปิด/ลบเมนูนี้
-                      </button>
+                      <div className="grid grid-cols-2 gap-2">
+                        <button onClick={() => startEditMenu(item)} className="bg-yellow-50 hover:bg-yellow-100 text-yellow-700 rounded-2xl py-2 font-bold text-sm">แก้ไขเมนู</button>
+                        <button onClick={() => deleteMenu(item.id)} className="bg-red-50 hover:bg-red-100 text-red-600 rounded-2xl py-2 font-bold text-sm">ปิดขาย</button>
+                      </div>
                     </div>
                   </motion.div>
                 ))}
@@ -406,28 +457,7 @@ export default function App() {
 
             <section className="bg-white rounded-3xl shadow-sm p-5 space-y-4">
               <h2 className="text-xl font-bold">Admin: เพิ่มเมนูใหม่</h2>
-              <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-3">
-                <select value={newMenu.store} onChange={(e) => setNewMenu({ ...newMenu, store: e.target.value })} className="px-4 py-3 rounded-2xl border border-slate-200 bg-white">
-                  <option value="">เลือกร้าน</option>
-                  {stores.filter((s) => s !== "ทั้งหมด").map((s) => <option key={s}>{s}</option>)}
-                </select>
-                <input value={newMenu.nameTh} onChange={(e) => setNewMenu({ ...newMenu, nameTh: e.target.value })} placeholder="เมนูไทย" className="px-4 py-3 rounded-2xl border border-slate-200" />
-                <input value={newMenu.nameZh} onChange={(e) => setNewMenu({ ...newMenu, nameZh: e.target.value })} placeholder="เมนูจีน" className="px-4 py-3 rounded-2xl border border-slate-200" />
-                <select value={newMenu.menuType} onChange={(e) => setNewMenu({ ...newMenu, menuType: e.target.value })} className="px-4 py-3 rounded-2xl border border-slate-200 bg-white">
-                  <option>ตามสั่ง</option>
-                  <option>เมนูของร้าน</option>
-                  <option>ผลไม้</option>
-                </select>
-                <input value={newMenu.normalPrice} onChange={(e) => setNewMenu({ ...newMenu, normalPrice: e.target.value })} placeholder="ราคาธรรมดา" type="number" className="px-4 py-3 rounded-2xl border border-slate-200" />
-                <input value={newMenu.specialPrice} onChange={(e) => setNewMenu({ ...newMenu, specialPrice: e.target.value })} placeholder="ราคาพิเศษ" type="number" className="px-4 py-3 rounded-2xl border border-slate-200" />
-                <select value={newMenu.category} onChange={(e) => setNewMenu({ ...newMenu, category: e.target.value })} className="px-4 py-3 rounded-2xl border border-slate-200 bg-white">
-                  <option>ข้าว</option>
-                  <option>เส้น</option>
-                  <option>เครื่องดื่ม</option>
-                  <option>ผลไม้</option>
-                </select>
-                <input value={newMenu.imageUrl} onChange={(e) => setNewMenu({ ...newMenu, imageUrl: e.target.value })} placeholder="URL รูปภาพ" className="px-4 py-3 rounded-2xl border border-slate-200" />
-              </div>
+              <MenuForm value={newMenu} setValue={setNewMenu} stores={stores} />
               <button onClick={addMenu} className="w-full md:w-auto bg-slate-900 text-white px-6 py-3 rounded-2xl font-bold">บันทึกเมนูใหม่</button>
             </section>
           </main>
@@ -454,12 +484,15 @@ export default function App() {
               {cartItems.length === 0 ? <div className="bg-slate-50 text-slate-400 text-center rounded-2xl py-8">ยังไม่มีรายการ</div> : (
                 <div className="space-y-3">
                   {cartItems.map((item) => (
-                    <div key={item.cartKey} className="flex items-center justify-between gap-3 border-b border-slate-100 pb-3">
-                      <div>
-                        <p className="font-bold">{displayName(item)}</p>
-                        <p className="text-sm text-slate-500">{item.size} · ฿{item.price} × {item.qty}</p>
+                    <div key={item.cartKey} className="border-b border-slate-100 pb-3 space-y-3">
+                      <div className="flex items-start justify-between gap-3">
+                        <div><p className="font-bold">{displayName(item)}</p><p className="text-sm text-slate-500">{item.size} · ฿{item.price} × {item.qty}</p></div>
+                        <button onClick={() => removeFromCart(item.cartKey)} className="text-red-500 text-sm font-bold hover:underline">ลบ</button>
                       </div>
-                      <div className="flex items-center gap-2">
+                      <div className="grid grid-cols-2 gap-2">
+                        {sizes.map((size) => <button key={size} onClick={() => changeCartSize(item, size)} className={`py-2 rounded-xl text-sm font-bold ${item.size === size ? "bg-orange-500 text-white" : "bg-slate-100 text-slate-600"}`}>{size}</button>)}
+                      </div>
+                      <div className="flex items-center justify-end gap-2">
                         <button onClick={() => decreaseCart(item.cartKey)} className="p-2 rounded-full bg-slate-100"><Minus className="w-4 h-4" /></button>
                         <span className="font-bold w-6 text-center">{item.qty}</span>
                         <button onClick={() => addToCart(item, item.size)} className="p-2 rounded-full bg-orange-100"><Plus className="w-4 h-4" /></button>
@@ -468,7 +501,6 @@ export default function App() {
                   ))}
                 </div>
               )}
-
               <div className="flex justify-between font-bold text-xl mt-5"><span>รวม</span><span className="text-orange-600">฿{cartTotal}</span></div>
               <button onClick={submitOrder} disabled={!finalCustomerName || cartItems.length === 0} className="mt-4 w-full bg-orange-500 disabled:bg-slate-200 text-white disabled:text-slate-400 rounded-2xl py-4 font-bold">ส่งออเดอร์</button>
             </section>
@@ -480,36 +512,18 @@ export default function App() {
             <h2 className="text-xl font-bold flex gap-2 items-center"><Store className="w-6 h-6 text-orange-600" /> สรุปให้ร้านอาหาร</h2>
             <button onClick={copySummary} className="bg-slate-900 text-white px-4 py-3 rounded-2xl font-bold flex justify-center gap-2"><Copy className="w-5 h-5" /> คัดลอกส่ง Line</button>
           </div>
-
           {summaryByItem.length === 0 ? <div className="bg-slate-50 text-slate-400 text-center rounded-2xl py-8">ยังไม่มีออเดอร์</div> : (
             <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
-              {summaryByItem.map((item) => (
-                <div key={`${item.store}-${item.nameTh}-${item.size}`} className="bg-slate-50 rounded-2xl p-4 space-y-3">
-                  <div className="flex justify-between gap-3">
-                    <div><p className="font-bold">{item.nameTh}</p><p className="text-sm text-slate-500">{item.store} · {item.size}</p></div>
-                    <div className="text-right"><p className="font-bold text-lg">{item.qty} กล่อง</p><p className="text-sm text-slate-500">฿{item.total}</p></div>
-                  </div>
-                  <div className="bg-white rounded-xl p-3 space-y-1 text-sm">
-                    {item.customers.map((c, i) => <div key={i} className="flex justify-between"><span className={c.isPaid ? "text-green-700" : "text-red-600"}>{c.isPaid ? "✓" : "ค้าง"} {c.name} × {c.qty}</span><span>฿{c.amount}</span></div>)}
-                  </div>
-                </div>
-              ))}
+              {summaryByItem.map((item) => <SummaryCard key={`${item.store}-${item.nameTh}-${item.size}`} item={item} />)}
             </div>
           )}
         </section>
 
         <section className="bg-white rounded-3xl shadow-sm p-5 space-y-4">
           <h2 className="text-xl font-bold flex gap-2 items-center"><CheckCircle2 className="w-6 h-6 text-green-600" /> เก็บเงินรายคน</h2>
-          {orders.length === 0 ? <div className="bg-slate-50 text-slate-400 text-center rounded-2xl py-8">ยังไม่มีรายการเก็บเงิน</div> : (
+          {filteredOrders.length === 0 ? <div className="bg-slate-50 text-slate-400 text-center rounded-2xl py-8">ยังไม่มีรายการเก็บเงินในวันที่เลือก</div> : (
             <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
-              {orders.map((order) => (
-                <div key={order.id} className={`rounded-2xl p-4 border ${order.isPaid ? "bg-green-50 border-green-200" : "bg-red-50 border-red-100"}`}>
-                  <div className="flex justify-between gap-3"><div><p className="font-bold text-lg">{order.customerName}</p><p className="text-sm text-slate-500">{order.time}</p></div><p className="font-bold text-xl">฿{order.total}</p></div>
-                  <div className="mt-3 text-sm space-y-1">{order.items.map((item) => <div key={item.cartKey} className="flex justify-between"><span>{item.nameTh} ({item.size}) × {item.qty}</span><span>฿{item.subtotal}</span></div>)}</div>
-                  {order.note && <p className="mt-3 bg-white rounded-xl p-2 text-sm">หมายเหตุ: {order.note}</p>}
-                  <button onClick={() => togglePaid(order.id)} className={`mt-4 w-full rounded-2xl py-3 font-bold ${order.isPaid ? "bg-slate-200 text-slate-700" : "bg-green-600 text-white"}`}>{order.isPaid ? "เปลี่ยนเป็นยังไม่ชำระ" : "ชำระแล้ว"}</button>
-                </div>
-              ))}
+              {filteredOrders.map((order) => <OrderCard key={order.id} order={order} togglePaid={togglePaid} />)}
             </div>
           )}
         </section>
@@ -518,15 +532,48 @@ export default function App() {
   );
 }
 
+function Stat({ title, value, color }) {
+  return <div className={`${color} text-white rounded-2xl p-4`}><p className="text-xs">{title}</p><p className="text-2xl font-bold">฿{value}</p></div>;
+}
+
 function Filter({ title, items, value, onChange }) {
+  return <div><p className="text-sm font-semibold text-slate-500 mb-2">{title}</p><div className="flex gap-2 overflow-x-auto pb-1">{items.map((item) => <button key={item} onClick={() => onChange(item)} className={`px-4 py-2 rounded-full whitespace-nowrap ${value === item ? "bg-orange-500 text-white" : "bg-slate-100 hover:bg-slate-200"}`}>{item}</button>)}</div></div>;
+}
+
+function MenuForm({ value, setValue, stores }) {
   return (
-    <div>
-      <p className="text-sm font-semibold text-slate-500 mb-2">{title}</p>
-      <div className="flex gap-2 overflow-x-auto pb-1">
-        {items.map((item) => (
-          <button key={item} onClick={() => onChange(item)} className={`px-4 py-2 rounded-full whitespace-nowrap ${value === item ? "bg-orange-500 text-white" : "bg-slate-100 hover:bg-slate-200"}`}>{item}</button>
-        ))}
-      </div>
+    <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-3">
+      <select value={value.store} onChange={(e) => setValue({ ...value, store: e.target.value })} className="px-4 py-3 rounded-2xl border border-slate-200 bg-white">
+        <option value="">เลือกร้าน</option>
+        {stores.filter((s) => s !== "ทั้งหมด").map((s) => <option key={s}>{s}</option>)}
+      </select>
+      <input value={value.nameTh} onChange={(e) => setValue({ ...value, nameTh: e.target.value })} placeholder="เมนูไทย" className="px-4 py-3 rounded-2xl border border-slate-200" />
+      <input value={value.nameZh} onChange={(e) => setValue({ ...value, nameZh: e.target.value })} placeholder="เมนูจีน" className="px-4 py-3 rounded-2xl border border-slate-200" />
+      <select value={value.menuType} onChange={(e) => setValue({ ...value, menuType: e.target.value })} className="px-4 py-3 rounded-2xl border border-slate-200 bg-white"><option>ตามสั่ง</option><option>เมนูของร้าน</option><option>ผลไม้</option></select>
+      <input value={value.normalPrice} onChange={(e) => setValue({ ...value, normalPrice: e.target.value })} placeholder="ราคาธรรมดา" type="number" className="px-4 py-3 rounded-2xl border border-slate-200" />
+      <input value={value.specialPrice} onChange={(e) => setValue({ ...value, specialPrice: e.target.value })} placeholder="ราคาพิเศษ" type="number" className="px-4 py-3 rounded-2xl border border-slate-200" />
+      <select value={value.category} onChange={(e) => setValue({ ...value, category: e.target.value })} className="px-4 py-3 rounded-2xl border border-slate-200 bg-white"><option>ข้าว</option><option>เส้น</option><option>เครื่องดื่ม</option><option>ผลไม้</option></select>
+      <input value={value.imageUrl} onChange={(e) => setValue({ ...value, imageUrl: e.target.value })} placeholder="URL รูปภาพ" className="px-4 py-3 rounded-2xl border border-slate-200" />
+    </div>
+  );
+}
+
+function SummaryCard({ item }) {
+  return (
+    <div className="bg-slate-50 rounded-2xl p-4 space-y-3">
+      <div className="flex justify-between gap-3"><div><p className="font-bold">{item.nameTh}</p><p className="text-sm text-slate-500">{item.store} · {item.size}</p></div><div className="text-right"><p className="font-bold text-lg">{item.qty} กล่อง</p><p className="text-sm text-slate-500">฿{item.total}</p></div></div>
+      <div className="bg-white rounded-xl p-3 space-y-1 text-sm">{item.customers.map((c, i) => <div key={i} className="flex justify-between"><span className={c.isPaid ? "text-green-700" : "text-red-600"}>{c.isPaid ? "✓" : "ค้าง"} {c.name} × {c.qty}</span><span>฿{c.amount}</span></div>)}</div>
+    </div>
+  );
+}
+
+function OrderCard({ order, togglePaid }) {
+  return (
+    <div className={`rounded-2xl p-4 border ${order.isPaid ? "bg-green-50 border-green-200" : "bg-red-50 border-red-100"}`}>
+      <div className="flex justify-between gap-3"><div><p className="font-bold text-lg">{order.customerName}</p><p className="text-sm text-slate-500">{order.orderDate} · {order.time}</p></div><p className="font-bold text-xl">฿{order.total}</p></div>
+      <div className="mt-3 text-sm space-y-1">{order.items.map((item) => <div key={item.cartKey} className="flex justify-between"><span>{item.nameTh} ({item.size}) × {item.qty}</span><span>฿{item.subtotal}</span></div>)}</div>
+      {order.note && <p className="mt-3 bg-white rounded-xl p-2 text-sm">หมายเหตุ: {order.note}</p>}
+      <button onClick={() => togglePaid(order.id)} className={`mt-4 w-full rounded-2xl py-3 font-bold ${order.isPaid ? "bg-slate-200 text-slate-700" : "bg-green-600 text-white"}`}>{order.isPaid ? "เปลี่ยนเป็นยังไม่ชำระ" : "ชำระแล้ว"}</button>
     </div>
   );
 }
